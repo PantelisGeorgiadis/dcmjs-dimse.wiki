@@ -19,6 +19,38 @@ client.on('networkError', (e) => {
 client.send('127.0.0.1', 12345, 'SCU', 'ANY-SCP');
 ```
 
+#### C-Echo SCU (Custom Implementation, Secure)
+```js
+const dcmjsDimse = require('dcmjs-dimse');
+const { Client, Implementation } = dcmjsDimse;
+const { CEchoRequest } = dcmjsDimse.requests;
+const { Status } = dcmjsDimse.constants;
+
+Implementation.setImplementationClassUid('1.2.826.0.1.3680043.10.854');
+Implementation.setImplementationVersion('DCMJS-DIMSE-V0.1');
+
+const client = new Client();
+const request = new CEchoRequest();
+request.on('response', (response) => {
+  if (response.getStatus() === Status.Success) {
+    console.log('Happy!');
+  }
+});
+client.addRequest(request);
+client.on('networkError', (e) => {
+  console.log('Network error: ', e);
+});
+client.send('127.0.0.1', 12345, 'SCU', 'ANY-SCP', {
+  securityOptions: {
+	key: Buffer.from(keyBuffer),
+	cert: Buffer.from(certBuffer),
+	ca: Buffer.from(caBuffer),
+	rejectUnauthorized: false,
+	requestCert: false,
+  },
+});
+```
+
 #### C-Find SCU (Studies)
 ```js
 const dcmjsDimse = require('dcmjs-dimse');
