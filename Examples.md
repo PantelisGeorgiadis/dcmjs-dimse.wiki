@@ -207,6 +207,46 @@ client.send('127.0.0.1', 12345, 'SCU', 'ANY-SCP', {
 });
 ```
 
+#### N-Create SCU (e.g. Instance Availability Notification)
+```js
+const dcmjsDimse = require('dcmjs-dimse');
+const { Client, Dataset } = dcmjsDimse;
+const { NCreateRequest } = dcmjsDimse.requests;
+const { SopClass, Status, StorageClass } = dcmjsDimse.constants;
+
+const client = new Client();
+const request = new NCreateRequest(SopClass.InstanceAvailabilityNotification, '');
+request.setDataset(
+  new Dataset({
+    StudyInstanceUID: Dataset.generateDerivedUid(),
+    ReferencedPerformedProcedureStepSequence: [],
+    ReferencedSeriesSequence: [
+      {
+        SeriesInstanceUID: Dataset.generateDerivedUid(),
+        ReferencedSOPSequence: [
+          {
+            ReferencedSOPClassUID: StorageClass.MrImageStorage,
+            ReferencedSOPInstanceUID: Dataset.generateDerivedUid(),
+            RetrieveAETitle: 'ANY-SCP',
+            InstanceAvailability: 'ONLINE',
+          },
+        ],
+      },
+    ],
+  })
+);
+request.on('response', (response) => {
+  if (response.getStatus() === Status.Success) {
+    console.log('Notified!');
+  }
+});
+client.addRequest(request);
+client.on('networkError', (e) => {
+  console.log('Network error: ', e);
+});
+client.send('127.0.0.1', 12345, 'SCU', 'ANY-SCP');
+```
+
 #### N-Get SCU (e.g. Printer)
 ```js
 const dcmjsDimse = require('dcmjs-dimse');
