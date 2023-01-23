@@ -19,12 +19,12 @@ client.on('networkError', (e) => {
 client.send('127.0.0.1', 12345, 'SCU', 'ANY-SCP');
 ```
 
-#### C-Echo SCU (Custom Implementation, Secure)
+#### C-Echo SCU (Custom Implementation, Secure, User Identity Negotiation)
 ```js
 const dcmjsDimse = require('dcmjs-dimse');
 const { Client, Implementation } = dcmjsDimse;
 const { CEchoRequest } = dcmjsDimse.requests;
-const { Status } = dcmjsDimse.constants;
+const { Status, UserIdentityType } = dcmjsDimse.constants;
 
 Implementation.setImplementationClassUid('1.2.826.0.1.3680043.10.854');
 Implementation.setImplementationVersion('DCMJS-DIMSE-V0.1');
@@ -47,6 +47,12 @@ client.send('127.0.0.1', 12345, 'SCU', 'ANY-SCP', {
 	ca: Buffer.from(caBuffer),
 	rejectUnauthorized: false,
 	requestCert: false,
+  },
+  userIdentity: {
+	type: UserIdentityType.UsernameAndPasscode,
+	positiveResponseRequested: true,
+	primaryField: username,
+	secondaryField: password,
   },
 });
 ```
@@ -413,6 +419,7 @@ const {
   TransferSyntax,
   SopClass,
   StorageClass,
+  UserIdentityType,
 } = dcmjsDimse.constants;
 
 class DcmjsDimseScp extends Scp {
@@ -435,6 +442,28 @@ class DcmjsDimseScp extends Scp {
       return;
     }
 
+    // Evaluate user identity and reject association, if needed
+    if (
+      this.association.getNegotiateUserIdentity() &&
+      this.association.getUserIdentityPositiveResponseRequested()
+    ) {
+      if (
+        this.association.getUserIdentityType() === UserIdentityType.UsernameAndPasscode &&
+        this.association.getUserIdentityPrimaryField() === 'Username' &&
+        this.association.getUserIdentitySecondaryField() === 'Password'
+      ) {
+        this.association.setUserIdentityServerResponse('');
+        this.association.setNegotiateUserIdentityServerResponse(true);
+      } else {
+        this.sendAssociationReject(
+          RejectResult.Permanent,
+          RejectSource.ServiceUser,
+          RejectReason.NoReasonGiven
+        );
+        return;
+      }
+    }
+
     // Optionally set the preferred max PDU length
     this.association.setMaxPduLength(65536);
 
@@ -449,11 +478,11 @@ class DcmjsDimseScp extends Scp {
       ) {
         const transferSyntaxes = context.getTransferSyntaxUids();
         transferSyntaxes.forEach((transferSyntax) => {
-          if (transferSyntax === TransferSyntax.ImplicitVRLittleEndian) {
-            context.setResult(
-              PresentationContextResult.Accept,
-              TransferSyntax.ImplicitVRLittleEndian
-            );
+          if (
+            transferSyntax === TransferSyntax.ImplicitVRLittleEndian ||
+            transferSyntax === TransferSyntax.ExplicitVRLittleEndian
+          ) {
+            context.setResult(PresentationContextResult.Accept, transferSyntax);
           } else {
             context.setResult(PresentationContextResult.RejectTransferSyntaxesNotSupported);
           }
