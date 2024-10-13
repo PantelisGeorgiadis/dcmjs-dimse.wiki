@@ -306,7 +306,8 @@ client.addAdditionalPresentationContext(pc);
 const filmSessionSopInstanceUid = Dataset.generateDerivedUid();
 const filmSessionCreateRequest = new NCreateRequest(
   SopClass.BasicFilmSession,
-  filmSessionSopInstanceUid
+  filmSessionSopInstanceUid,
+  SopClass.BasicGrayscalePrintManagementMeta
 );
 filmSessionCreateRequest.setDataset(
   new Dataset({
@@ -320,7 +321,11 @@ client.addRequest(filmSessionCreateRequest);
 // Create film box
 const filmBoxSopInstanceUid = Dataset.generateDerivedUid();
 const imageBoxSopInstanceUid = Dataset.generateDerivedUid();
-const filmBoxCreateRequest = new NCreateRequest(SopClass.BasicFilmBox, filmBoxSopInstanceUid);
+const filmBoxCreateRequest = new NCreateRequest(
+  SopClass.BasicFilmBox,
+  filmBoxSopInstanceUid,
+  SopClass.BasicGrayscalePrintManagementMeta
+);
 filmBoxCreateRequest.setDataset(
   new Dataset({
     ImageDisplayFormat: 'STANDARD\\1,1',
@@ -358,7 +363,11 @@ filmBoxCreateRequest.on('response', (response) => {
 client.addRequest(filmBoxCreateRequest);
 
 // Set image box
-const imageBoxSetRequest = new NSetRequest(SopClass.BasicGrayscaleImageBox, imageBoxSopInstanceUid);
+const imageBoxSetRequest = new NSetRequest(
+  SopClass.BasicGrayscaleImageBox,
+  imageBoxSopInstanceUid,
+  SopClass.BasicGrayscalePrintManagementMeta
+);
 const width = 256;
 const height = 256;
 const pixels = new Uint8Array(width * height);
@@ -393,16 +402,35 @@ imageBoxSetRequests.push(imageBoxSetRequest);
 client.addRequest(imageBoxSetRequest);
 
 // Print!
-client.addRequest(new NActionRequest(SopClass.BasicFilmSession, filmSessionSopInstanceUid, 0x0001));
+client.addRequest(
+  new NActionRequest(
+    SopClass.BasicFilmSession,
+    filmSessionSopInstanceUid,
+    0x0001,
+    SopClass.BasicGrayscalePrintManagementMeta
+  )
+);
 
 // Delete film box
-client.addRequest(new NDeleteRequest(SopClass.BasicFilmBox, filmBoxSopInstanceUid));
+client.addRequest(
+  new NDeleteRequest(
+    SopClass.BasicFilmBox,
+    filmBoxSopInstanceUid,
+    SopClass.BasicGrayscalePrintManagementMeta
+  )
+);
 
 // Delete film session
-client.addRequest(new NDeleteRequest(SopClass.BasicFilmSession, filmSessionSopInstanceUid));
+client.addRequest(
+  new NDeleteRequest(
+    SopClass.BasicFilmSession,
+    filmSessionSopInstanceUid,
+    SopClass.BasicGrayscalePrintManagementMeta
+  )
+);
 
 // Send requests
-client.send('127.0.0.1', 12345, 'SCU', 'ANY-SCP');
+client.send('127.0.0.1', 104, 'SCU', 'ANY-SCP');
 ```
 
 #### SCP
