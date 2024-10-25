@@ -288,10 +288,10 @@ client.send('127.0.0.1', 12345, 'SCU', 'ANY-SCP');
 #### N-Create, N-Action, N-Set, N-Delete SCU (e.g. Print)
 ```js
 const dcmjsDimse = require('dcmjs-dimse');
-const { Dataset, Client } = dcmjsDimse;
+const { Client, Dataset } = dcmjsDimse;
 const { PresentationContext } = dcmjsDimse.association;
-const { NCreateRequest, NSetRequest, NActionRequest, NDeleteRequest } = dcmjsDimse.requests;
-const { Status, TransferSyntax, SopClass } = dcmjsDimse.constants;
+const { NActionRequest, NCreateRequest, NDeleteRequest, NSetRequest } = dcmjsDimse.requests;
+const { SopClass, Status, TransferSyntax } = dcmjsDimse.constants;
 
 const client = new Client();
 
@@ -302,59 +302,77 @@ const pc = new PresentationContext(
 );
 client.addAdditionalPresentationContext(pc);
 
+let filmSessionCreateRequest;
+let filmBoxCreateRequest;
+let imageBoxSetRequest;
+let filmBoxPrintRequest;
+let filmBoxDeleteRequest;
+let filmSessionDeleteRequest;
+
 // Create film session
-const filmSessionSopInstanceUid = Dataset.generateDerivedUid();
-const filmSessionCreateRequest = new NCreateRequest(
+filmSessionCreateRequest = new NCreateRequest(
   SopClass.BasicFilmSession,
-  filmSessionSopInstanceUid,
+  '', // No need to provide a UID
   SopClass.BasicGrayscalePrintManagementMeta
 );
 filmSessionCreateRequest.setDataset(
   new Dataset({
+    FilmDestination: 'MAGAZINE',
     FilmSessionLabel: '',
-    MediumType: 'PAPER',
+    MediumType: '',
     NumberOfCopies: 1,
+    PrintPriority: 'MED',
   })
 );
+filmSessionCreateRequest.on('response', (response) => {
+  if (response.getStatus() === Status.Success) {
+    // Set the referenced film session sequence of the film box creation request
+    // that is returned in the response of the film session creation request
+    const filmBoxDataset = filmBoxCreateRequest.getDataset();
+    filmBoxDataset.setElement('ReferencedFilmSessionSequence', [
+      {
+        ReferencedSOPClassUID: SopClass.BasicFilmSession,
+        ReferencedSOPInstanceUID: response.getAffectedSopInstanceUid(),
+      },
+    ]);
+
+    // Set the requested SOP instance UID of the film session delete request
+    // that is returned in the response of the film session creation request
+    filmSessionDeleteRequest.setRequestedSopInstanceUid(response.getAffectedSopInstanceUid());
+  }
+});
 client.addRequest(filmSessionCreateRequest);
 
 // Create film box
-const filmBoxSopInstanceUid = Dataset.generateDerivedUid();
-const imageBoxSopInstanceUid = Dataset.generateDerivedUid();
-const filmBoxCreateRequest = new NCreateRequest(
+filmBoxCreateRequest = new NCreateRequest(
   SopClass.BasicFilmBox,
-  filmBoxSopInstanceUid,
+  '', // No need to provide a UID
   SopClass.BasicGrayscalePrintManagementMeta
 );
 filmBoxCreateRequest.setDataset(
   new Dataset({
-    ImageDisplayFormat: 'STANDARD\\1,1',
+    ConfigurationInformation: '',
     FilmOrientation: 'PORTRAIT',
-    FilmSizeID: 'A4',
-    MagnificationType: '',
-    BorderDensity: '',
-    EmptyImageDensity: '',
-    ReferencedImageBoxSequence: [
-      {
-        ReferencedSOPClassUID: SopClass.BasicGrayscaleImageBox,
-        ReferencedSOPInstanceUID: imageBoxSopInstanceUid,
-      },
-    ],
+    FilmSizeID: '14INX14IN',
+    ImageDisplayFormat: 'STANDARD\\1,1',
+    MagnificationType: 'CUBIC',
   })
 );
 
-const imageBoxSetRequests = [];
 filmBoxCreateRequest.on('response', (response) => {
   if (response.getStatus() === Status.Success) {
+    // Set the requested SOP instance UID of the film box print request
+    // that is returned in the response of the film box creation request
+    filmBoxPrintRequest.setRequestedSopInstanceUid(response.getAffectedSopInstanceUid());
+
+    // Set the requested SOP instance UID of the film box delete request
+    // that is returned in the response of the film box creation request
+    filmBoxDeleteRequest.setRequestedSopInstanceUid(response.getAffectedSopInstanceUid());
+
+    // Set the requested SOP instance UID of the image box set creation request
+    // that is returned in the response of the film box creation request
     const dataset = response.getDataset();
     const referencedImageBoxSequenceItem = dataset.getElement('ReferencedImageBoxSequence');
-
-    const imageBoxSetRequest = imageBoxSetRequests[0];
-    const imageBoxSetRequestDataset = imageBoxSetRequest.getDataset();
-    imageBoxSetRequestDataset.setElement(
-      'SOPInstanceUID',
-      referencedImageBoxSequenceItem.ReferencedSOPInstanceUID
-    );
     imageBoxSetRequest.setRequestedSopInstanceUid(
       referencedImageBoxSequenceItem.ReferencedSOPInstanceUID
     );
@@ -363,11 +381,13 @@ filmBoxCreateRequest.on('response', (response) => {
 client.addRequest(filmBoxCreateRequest);
 
 // Set image box
-const imageBoxSetRequest = new NSetRequest(
+imageBoxSetRequest = new NSetRequest(
   SopClass.BasicGrayscaleImageBox,
-  imageBoxSopInstanceUid,
+  '', // UID will be set once received
   SopClass.BasicGrayscalePrintManagementMeta
 );
+
+// Create a random image
 const width = 256;
 const height = 256;
 const pixels = new Uint8Array(width * height);
@@ -378,8 +398,9 @@ for (let i = 0; i < height; i++) {
 }
 imageBoxSetRequest.setDataset(
   new Dataset({
-    SOPClassUID: SopClass.BasicGrayscaleImageBox,
     ImageBoxPosition: 1,
+    Polarity: 'NORMAL',
+    RequestedDecimateCropBehavior: 'CROP',
     BasicGrayscaleImageSequence: [
       {
         _vrMap: {
@@ -393,41 +414,37 @@ imageBoxSetRequest.setDataset(
         PixelRepresentation: 0,
         SamplesPerPixel: 1,
         PhotometricInterpretation: 'MONOCHROME2',
-        PixelData: pixels.buffer,
+        PixelData: [pixels.buffer],
       },
     ],
   })
 );
-imageBoxSetRequests.push(imageBoxSetRequest);
 client.addRequest(imageBoxSetRequest);
 
-// Print!
-client.addRequest(
-  new NActionRequest(
-    SopClass.BasicFilmSession,
-    filmSessionSopInstanceUid,
-    0x0001,
-    SopClass.BasicGrayscalePrintManagementMeta
-  )
+// Print film box!
+filmBoxPrintRequest = new NActionRequest(
+  SopClass.BasicFilmBox,
+  '', // UID will be set once received
+  0x001,
+  SopClass.BasicGrayscalePrintManagementMeta
 );
+client.addRequest(filmBoxPrintRequest);
 
 // Delete film box
-client.addRequest(
-  new NDeleteRequest(
-    SopClass.BasicFilmBox,
-    filmBoxSopInstanceUid,
-    SopClass.BasicGrayscalePrintManagementMeta
-  )
+filmBoxDeleteRequest = new NDeleteRequest(
+  SopClass.BasicFilmBox,
+  '', // UID will be set once received
+  SopClass.BasicGrayscalePrintManagementMeta
 );
+client.addRequest(filmBoxDeleteRequest);
 
 // Delete film session
-client.addRequest(
-  new NDeleteRequest(
-    SopClass.BasicFilmSession,
-    filmSessionSopInstanceUid,
-    SopClass.BasicGrayscalePrintManagementMeta
-  )
+filmSessionDeleteRequest = new NDeleteRequest(
+  SopClass.BasicFilmSession,
+  '', // UID will be set once received
+  SopClass.BasicGrayscalePrintManagementMeta
 );
+client.addRequest(filmSessionDeleteRequest);
 
 // Send requests
 client.send('127.0.0.1', 104, 'SCU', 'ANY-SCP');
