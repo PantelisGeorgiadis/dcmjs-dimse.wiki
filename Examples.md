@@ -102,11 +102,18 @@ client.send('127.0.0.1', 12345, 'SCU', 'ANY-SCP');
 #### C-Store SCU
 ```js
 const dcmjsDimse = require('dcmjs-dimse');
-const { Client } = dcmjsDimse;
+const { Client, Transcoding } = dcmjsDimse;
 const { CStoreRequest } = dcmjsDimse.requests;
+const { TransferSyntax } = dcmjsDimse.constants;
+
+// Optionally initialize encapsulated syntaxes transcoding.
+// If transcoding is not initialized, only uncompressed
+// syntaxes would be able to be transcoded.
+await Transcoding.initializeAsync();
 
 const client = new Client();
 const request = new CStoreRequest('test.dcm');
+request.setAdditionalTransferSyntaxes([TransferSyntax.Jpeg2000Lossless]);
 client.addRequest(request);
 client.on('networkError', (e) => {
   console.log('Network error: ', e);
@@ -576,6 +583,11 @@ class DcmjsDimseScp extends Scp {
     this.sendAssociationReleaseResponse();
   }
 }
+
+// Optionally initialize encapsulated syntaxes transcoding.
+// If transcoding is not initialized, only uncompressed
+// syntaxes would be able to be transcoded.
+await Transcoding.initializeAsync();
 
 const server = new Server(DcmjsDimseScp);
 server.on('networkError', (e) => {
