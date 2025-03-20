@@ -598,3 +598,93 @@ server.listen(port);
 // When done
 server.close();
 ```
+
+#### C-Store SCP (with streaming support)
+```js
+const dcmjsDimse = require('dcmjs-dimse');
+const { Dataset, Server, Scp } = dcmjsDimse;
+const { CStoreResponse } = dcmjsDimse.responses;
+const { Status, PresentationContextResult, TransferSyntax, StorageClass } = dcmjsDimse.constants;
+
+const fs = require('fs');
+const temp = require('temp');
+
+class StreamingScp extends Scp {
+  constructor(socket, opts) {
+    super(socket, opts);
+    this.association = undefined;
+
+    temp.track();
+  }
+
+  createStoreWritableStream(acceptedPresentationContext, request) {
+    return temp.createWriteStream();
+  }
+
+  createDatasetFromStoreWritableStream(writable, acceptedPresentationContext, callback) {
+    writable.on('finish', () => {
+      const path = writable.path;
+      const datasetBuffer = fs.readFileSync(path);
+      const dataset = new Dataset(
+        datasetBuffer,
+        acceptedPresentationContext.getAcceptedTransferSyntaxUid()
+      );
+      callback(dataset);
+    });
+    writable.on('error', (err) => {
+      callback(undefined);
+    });
+  }
+
+  associationRequested(association) {
+    this.association = association;
+
+    const contexts = association.getPresentationContexts();
+    contexts.forEach((c) => {
+      const context = association.getPresentationContext(c.id);
+      if (Object.values(StorageClass).includes(context.getAbstractSyntaxUid())) {
+        const transferSyntaxes = context.getTransferSyntaxUids();
+        transferSyntaxes.forEach((transferSyntax) => {
+          if (
+            transferSyntax === TransferSyntax.ImplicitVRLittleEndian ||
+            transferSyntax === TransferSyntax.ExplicitVRLittleEndian
+          ) {
+            context.setResult(PresentationContextResult.Accept, transferSyntax);
+          } else {
+            context.setResult(PresentationContextResult.RejectTransferSyntaxesNotSupported);
+          }
+        });
+      } else {
+        context.setResult(PresentationContextResult.RejectAbstractSyntaxNotSupported);
+      }
+    });
+    this.sendAssociationAccept();
+  }
+
+  cStoreRequest(request, callback) {
+    console.log(request.getDataset());
+
+    const response = CStoreResponse.fromRequest(request);
+    response.setStatus(Status.Success);
+    callback(response);
+  }
+
+  associationReleaseRequested() {
+    this.sendAssociationReleaseResponse();
+  }
+}
+
+// Optionally initialize encapsulated syntaxes transcoding.
+// If transcoding is not initialized, only uncompressed
+// syntaxes would be able to be transcoded.
+await Transcoding.initializeAsync();
+
+const server = new Server(StreamingScp);
+server.on('networkError', (e) => {
+  console.log('Network error: ', e);
+});
+server.listen(104);
+
+// When done
+server.close();
+```
