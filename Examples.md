@@ -689,7 +689,7 @@ const server = new Server(StreamingScp);
 server.on('networkError', (e) => {
   console.log('Network error: ', e);
 });
-server.listen(104);
+server.listen(port);
 
 // When done
 server.close();
