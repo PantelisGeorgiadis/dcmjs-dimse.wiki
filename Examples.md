@@ -617,10 +617,12 @@ class StreamingScp extends Scp {
     temp.track();
   }
 
+  // Create a Writable stream to accumulate the C-STORE dataset
   createStoreWritableStream(acceptedPresentationContext, request) {
     return temp.createWriteStream();
   }
 
+  // Create a Dataset from the accumulated Writable stream 
   createDatasetFromStoreWritableStream(writable, acceptedPresentationContext, callback) {
     writable.on('finish', () => {
       const path = writable.path;
@@ -636,9 +638,11 @@ class StreamingScp extends Scp {
     });
   }
 
+  // Handle incoming association requests
   associationRequested(association) {
     this.association = association;
 
+    // Accept all storage presentation contexts
     const contexts = association.getPresentationContexts();
     contexts.forEach((c) => {
       const context = association.getPresentationContext(c.id);
@@ -661,6 +665,7 @@ class StreamingScp extends Scp {
     this.sendAssociationAccept();
   }
 
+  // Handle incoming C-STORE requests
   cStoreRequest(request, callback) {
     console.log(request.getDataset());
 
@@ -669,6 +674,7 @@ class StreamingScp extends Scp {
     callback(response);
   }
 
+  // Handle incoming association release requests
   associationReleaseRequested() {
     this.sendAssociationReleaseResponse();
   }
